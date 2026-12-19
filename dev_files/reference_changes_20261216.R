@@ -23,6 +23,8 @@ out.fname <- paste0("data_input/",str_remove(data.fname, "-.*"),
 og.data <- read.csv(paste0("data_input/", data.fname))
 col.order <- colnames(og.data)
 
+# # For level 0 data, continue after running taxonomy_changes_20261216.R
+# og.data <- updated.data
 
 # Subset the file to update
 df.to.update <- og.data %>% 
@@ -125,6 +127,9 @@ updated.data <- og.data %>%
 # Export the updated dataset
 write.csv(updated.data, file = out.fname,
           row.names = F, na = "")
+
+# # For level 0 data
+# save(updated.data, file = out.fname)
 
 
 

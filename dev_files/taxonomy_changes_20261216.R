@@ -67,6 +67,15 @@ out.fname <- paste0("data_input/", str_remove(data.fname, "-.*"),
 og.data <- read.csv(paste0("data_input/", data.fname))
 col.order <- colnames(og.data)
 
+# # For level0 data
+# data.fname <- "C:/Sync/R Workspace/UBC_zoop_traits_paper/data_raw/Trait_dataset_level0/trait_dataset_level0-2023-08-15.RData"
+# out.fname <- paste0("C:/Sync/R Workspace/UBC_zoop_traits_paper/data_raw/Trait_dataset_level0/trait_dataset_level0-",
+#                     lubridate::ymd(Sys.Date()), ".RData")
+# load(data.fname)
+# og.data <- traits.lvl0 %>% 
+#   mutate(catalogNumber = traitTaxonID)
+# col.order <- colnames(og.data)
+
 
 # **** Updating the taxonomy information in level 1 data ****
 
@@ -93,7 +102,6 @@ df.taxonomy.to.change <- og.data %>%
 updated.data <- og.data %>% 
   filter(catalogNumber %notin% df.taxonomy.to.change$catalogNumber) %>% 
   bind_rows(df.taxonomy.to.change)
-
 
 write.csv(updated.data, file = out.fname,
           row.names = F, na = "")
