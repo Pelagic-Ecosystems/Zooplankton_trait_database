@@ -4,12 +4,11 @@
 #
 #
 # Corrections for reference list updates.
-# TODO These edits need to be applied to the level0 data because some referenceIDs are combinations of multiple references.
-
-# TODO check sizeAssocReference
+# TODO These edits need to be applied to the level0, level2, and the excluded list
 
 require(tidyverse)
 library(readxl)
+library(lubridate)
 `%notin%` <- Negate(`%in%`)
 
 # The updated reference_list table
@@ -17,14 +16,18 @@ ref.table <- readxl::read_xlsx("dev_files/reference_list_20261217.xlsx")
 # The table of 2023 reference codes updated to 2026 reference codes
 ref.code.change <- read.csv("dev_files/refCode_change_20261217.csv")
 
-lvl1 <- read.csv("data_input/Trait_dataset_level1/trait_dataset_level1-2023-08-15.csv")
-col.order <- colnames(lvl1)
+
+data.fname <- "Trait_dataset_level1/trait_dataset_level1-2026-12-19-temporary.csv"
+out.fname <- paste0("data_input/",str_remove(data.fname, "-.*"),
+                    "-", lubridate::ymd(Sys.Date()),".csv" )
+og.data <- read.csv(paste0("data_input/", data.fname))
+col.order <- colnames(og.data)
 
 
 # Subset the file to update
-df.to.update <- lvl1 %>% 
+df.to.update <- og.data %>% 
   select(catalogNumber, primaryReference, secondaryReference,
-         primaryReferenceDOI, secondaryReferenceDOI)
+         primaryReferenceDOI, secondaryReferenceDOI, sizeAssocReference)
 
 
 # Step 1. Change the primary and secondary reference IDs
@@ -45,7 +48,7 @@ df.to.update <- df.to.update %>%
   mutate(secondaryReferenceDOI = if_else(secondaryReference == "Brun2017", 
                                          "10.5194/essd-9-99-2017",
                                          secondaryReferenceDOI),
-         secondaryReferenceDOI = if_else(secondaryReference == "Brun2017", 
+         secondaryReferenceDOI = if_else(secondaryReference == "Kiorboe2013", 
                                          "10.4319/lo.2013.58.5.1843",
                                          secondaryReferenceDOI))
 
@@ -69,84 +72,60 @@ df.to.update <- df.to.update %>%
   select(-c(primaryReference, primaryReferenceDOI, ID_to_check)) %>% 
 
   # recreate the primaryReference and primaryReferenceDOI columns with the updated lists
-  group_by(catalogNumber, secondaryReference, secondaryReferenceDOI) %>% 
+  group_by(catalogNumber, secondaryReference, secondaryReferenceDOI, 
+           sizeAssocReference) %>% 
   
   summarise(primaryReference = paste(na.omit(newReferenceCode), collapse = "; "),
             primaryReferenceDOI = paste(na.omit(referenceDOI), collapse = "; "),
             .groups = "drop")
 
+# For sizeAssocReference
+df.to.update <- df.to.update %>% 
+  mutate(ID_to_check = str_split(sizeAssocReference, pattern = ";")) %>%
+  unnest_longer(ID_to_check) %>% 
+  mutate(ID_to_check = str_trim(ID_to_check)) %>% 
+  # Merge with the ref.code.change table
+  left_join(ref.code.change, join_by(ID_to_check == referenceCode)) %>% 
+  # If no update, retain the original ID
+  mutate(newReferenceCode = if_else(is.na(newReferenceCode), ID_to_check,
+                                    newReferenceCode)) %>% 
+  
+  # Add the DOI of the updated sizeAssocReference IDs
+  left_join(ref.table %>% 
+              select(referenceCode, referenceDOI), 
+            join_by(newReferenceCode == referenceCode)) %>% 
+  
+  # remove temporary columns
+  select(-c(sizeAssocReference, ID_to_check)) %>% 
+  
+  # recreate the primaryReference and primaryReferenceDOI columns with the updated lists
+  group_by(catalogNumber, secondaryReference, secondaryReferenceDOI,
+           primaryReference, primaryReferenceDOI) %>% 
+  
+  summarise(sizeAssocReference = paste(na.omit(newReferenceCode), collapse = "; "),
+            .groups = "drop")
+
+
+
 # Replace the reference columns of the original data frame
-lvl1.updated <- lvl1 %>% 
+updated.data <- og.data %>% 
   select(-c(primaryReference, primaryReferenceDOI,
-            secondaryReference, secondaryReferenceDOI)) %>%
+            secondaryReference, secondaryReferenceDOI,
+            sizeAssocReference)) %>%
   left_join(df.to.update, join_by(catalogNumber)) %>% 
   relocate(col.order)
 
-
-# ------- Outdated scripts below (December 17, 2026) ----------
-
-# **** Are there referenceIDs not used in the database at all? (before refCode updates)****
-# ref.table <- readxl::read_xlsx("dev_files/reference_list_20261117.xlsx")
-
-# # List the referenceIDs used in the original compilation [same list if based on level 0]
-# lvl1.excluded <- read.csv("data_input/Trait_dataset_level1/trait_dataset_level1_excluded-2023-08-15.csv")
-# lvl1 <- read.csv("data_input/Trait_dataset_level1/trait_dataset_level1-2023-08-15.csv")
-
-refID_list <- tibble(
-  IDs = c( unique(lvl1.updated$primaryReference), unique(lvl1.updated$secondaryReference)
-           # unique(lvl1.excluded$primaryReference), 
-           # unique(lvl1.excluded$secondaryReference)
-           )) %>% 
-  mutate(IDs = str_split(IDs, pattern = ";")) %>%
-  unnest_longer(IDs) %>% 
-  mutate(IDs = str_trim(IDs)) %>% 
-  distinct(IDs) %>% 
-  filter(IDs != c("")) %>% 
-  filter(!is.na(IDs))
-
-# Which refIDs have no citation records?
-refIDs_not_in_table <- refID_list %>% 
-  filter(IDs %notin% ref.table$referenceCode)
-
-
-# **** Updating the reference IDs (primaryReference, secondaryReference) and DOIs ****
-
-# Load the taxonomy-updated level 1 data, including the updated taxonomy table
-load("dev_files/temporary_level1_updated_taxonomy_20261216.RData")
-
-# The temporary updated files. Check the modify dates!
-new.refs <- readxl::read_xlsx("dev_files/reference_list_20261117.xlsx") %>% 
-  # include newly changed reference IDs
-  filter(!is.na(`newReferenceDOI`))
-
-# Apply any changes in referenceDOI first
-
-# For dataframe lvl1.updated, get the rows with refIDs found in the new.refs column, then switch the referenceDOIs
-AA.prim <- lvl1.updated %>% 
-  mutate(referenceCode = primaryReference) %>% 
-  left_join(new.refs %>% 
-              select(referenceCode, newReferenceDOI), 
-            by = join_by(referenceCode)) %>% 
-  # # To simply check and verify
-  # filter(primaryReference %in% new.refs$referenceCode) %>%
-  # relocate(primaryReference, referenceCode, primaryReferenceDOI, newReferenceDOI)
+# # Check the updated rows
+# view(AA <-  og.data %>% 
+#   left_join(df.to.update, join_by(catalogNumber)) %>% 
+#   filter(primaryReference.x != primaryReference.y) %>% 
+#   relocate(primaryReference.x, primaryReference.y,
+#            primaryReferenceDOI.x, primaryReferenceDOI.y) )
   
-  mutate(primaryReferenceDOI = if_else(!is.na(newReferenceDOI),
-                                       newReferenceDOI, primaryReferenceDOI)) %>% 
-  select(-c(newReferenceDOI,referenceCode))
+# Export the updated dataset
+write.csv(updated.data, file = out.fname,
+          row.names = F, na = "")
 
-AA.seco <- AA.prim %>% 
-  mutate(referenceCode = secondaryReference) %>% 
-  left_join(new.refs %>% 
-              select(referenceCode, newReferenceDOI), 
-            by = join_by(referenceCode)) %>% 
-  # # To simply check and verify
-  # filter(secondaryReference %in% new.refs$referenceCode) %>%
-  # relocate(secondaryReference, referenceCode, secondaryReferenceDOI, newReferenceDOI)  
-  
-  mutate(secondaryReferenceDOI = if_else(!is.na(newReferenceDOI),
-                                         newReferenceDOI, secondaryReferenceDOI)) %>% 
-  select(-c(newReferenceDOI,referenceCode)) 
 
 
 # **************** NOT YET IMPLEMENTED ******************

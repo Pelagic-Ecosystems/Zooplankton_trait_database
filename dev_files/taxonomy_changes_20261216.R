@@ -6,16 +6,10 @@
 # Corrections for taxonomy table with AphiaID updates.
 # Edits are applied to the level 1 data and rebuilding of the level 2 data will carry over the changes.
 
-
 require(tidyverse)
 library(readxl)
 library(worrms)
 `%notin%` <- Negate(`%in%`)
-
-# Load the level 1 data
-lvl1 <- read.csv("data_input/Trait_dataset_level1/trait_dataset_level1-2023-08-15.csv") 
-# TODO load level 2 data and apply similar curation
-
 
 taxonomy <- readxl::read_excel("dev_files/taxonomy_table_20261109.xlsx",
                                range = cell_cols(2:20)) 
@@ -51,15 +45,33 @@ updated.taxonomy <- taxonomy %>%
     .default = taxonID)) %>% 
   arrange(taxonID)
 
+# # export just the updated taxonomy df
+# save(updated.taxonomy.sub, file = "dev_files/updated_taxonomy_20261218.RData")
+
+
 # # export new taxonomy file... move updates working document to deprecated
 # write.csv(updated.taxonomy,
 #           file = "data_input/taxonomy_table_20261216.csv",
 #           row.names = F, na = "")
 
+
+# ****** Generalized updates for all the input data files *******
+
+# Open the updated taxonomy table
+load("dev_files/updated_taxonomy_20261218.RData")
+
+# Open a data file
+data.fname <- "Trait_dataset_level2/trait_dataset_level2_excluded-2023-08-15.csv"
+out.fname <- paste0("data_input/", str_remove(data.fname, "-.*"),
+                    "-", lubridate::ymd(Sys.Date()), "-temporary.csv" )
+og.data <- read.csv(paste0("data_input/", data.fname))
+col.order <- colnames(og.data)
+
+
 # **** Updating the taxonomy information in level 1 data ****
 
 #  Update the relevant rows in the curated trait data tables
-lvl1.taxonomy.to.change <- lvl1 %>% 
+df.taxonomy.to.change <- og.data %>% 
   filter(taxonID %in% updated.taxonomy.sub$taxonID) %>%   
   # change taxonIDs that are actually duplicates, 6185 -> 6184; 6193 -> 6192; 6195 -> 6194
   mutate(taxonID = case_when(
@@ -75,15 +87,13 @@ lvl1.taxonomy.to.change <- lvl1 %>%
                      scientificName, acceptedNameUsageID, acceptedNameUsage,
                      taxonRank, kingdom, phylum, class, order, family, genus),
             by = join_by(taxonID)) %>% 
-  relocate(colnames(lvl1))
+  relocate(col.order)
 
 # Change the rest of the database details to match the edits
-lvl1.updated <- lvl1 %>% 
-  filter(catalogNumber %notin% lvl1.taxonomy.to.change$catalogNumber) %>% 
-  bind_rows(lvl1.taxonomy.to.change)
+updated.data <- og.data %>% 
+  filter(catalogNumber %notin% df.taxonomy.to.change$catalogNumber) %>% 
+  bind_rows(df.taxonomy.to.change)
 
-# rm(updated.taxonomy.sub, new.worms, new.taxonomy)
-# rm(lvl1.taxonomy.to.change, lvl1, taxonomy)
 
-save(lvl1.updated, updated.taxonomy,
-     file = "dev_files/temporary_level1_updated_taxonomy_20261216.RData")
+write.csv(updated.data, file = out.fname,
+          row.names = F, na = "")
